@@ -1334,7 +1334,11 @@
         });
       }
 
-      tokenReady().then(sendChecked)
+      tokenReady()
+        // Талон міг приїхати вже після натискання — тіло заявки зібране
+        // раніше, тож кладемо його сюди саме зараз, а не при складанні.
+        .then(function () { data.t = formToken || ''; })
+        .then(sendChecked)
         .catch(function (err) {
           // Сервер відмовив по суті — повторний лист був би дублем.
           if (err && err.answered) throw err;
