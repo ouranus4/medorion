@@ -1204,12 +1204,12 @@
      ---------------------------------------------------------- */
   var formToken = null;     // сам талон
   var formTokenAt = 0;      // коли ми його отримали, за годинником браузера
-  var tokenAsked = false;
+  var tokenPromise = null;  // щоб не просити двічі й щоб було чого дочекатись
 
   function askToken() {
-    if (tokenAsked || !TG_ENDPOINT) return;
-    tokenAsked = true;
-    fetch(TG_ENDPOINT.replace(/\/+$/, '') + '/token', {
+    if (tokenPromise) return tokenPromise;
+    if (!TG_ENDPOINT) return Promise.resolve();
+    tokenPromise = fetch(TG_ENDPOINT.replace(/\/+$/, '') + '/token', {
       method: 'GET',
       headers: { 'Accept': 'application/json' }
     })
@@ -1218,6 +1218,7 @@
         if (res && res.ok && res.t) { formToken = res.t; formTokenAt = Date.now(); }
       })
       .catch(function () { /* стара версія приймача — працюємо без талона */ });
+    return tokenPromise;
   }
 
   if (form) {
@@ -1242,10 +1243,15 @@
   // запасом на різний хід годинників. Якщо людина заповнила форму швидше —
   // чекаємо залишок, а не відмовляємо.
   function tokenReady() {
-    if (!formToken) return Promise.resolve();
-    var left = 5000 - (Date.now() - formTokenAt);
-    if (left <= 0) return Promise.resolve();
-    return new Promise(function (r) { setTimeout(r, left); });
+    // Якщо талон ще не просили (людина відкрила сторінку одразу на формі
+    // й одразу натиснула) — просимо тут і дочікуємось. Інакше заявка піде
+    // без талона, і приймач її відхилить.
+    return askToken().then(function () {
+      if (!formToken) return;        // приймач талонів не вміє — йдемо як є
+      var left = 5000 - (Date.now() - formTokenAt);
+      if (left <= 0) return;
+      return new Promise(function (r) { setTimeout(r, left); });
+    });
   }
 
   if (form) {
