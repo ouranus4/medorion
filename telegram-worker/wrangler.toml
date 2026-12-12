@@ -1,0 +1,12 @@
+# Налаштування для деплою з командного рядка (wrangler).
+# Потрібне, щоб не ходити щоразу в панель Cloudflare.
+#
+# Секрет BOT_TOKEN тут НЕ лежить і лежати не може — він зберігається
+# на боці Cloudflare і переживає будь-який деплой коду.
+
+name = "medorion-form"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# адреса medorion-form.<ваш>.workers.dev має лишитись робочою
+workers_dev = true
