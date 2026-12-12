@@ -1188,6 +1188,66 @@
     formError.classList.add('show');
   }
 
+  /* ----------------------------------------------------------
+     ТАЛОН ДЛЯ ФОРМИ
+     Адреса приймача лежить у цьому ж файлі, тож знайти її може будь-хто,
+     і спам-скрипти стукають туди напряму. Тому приймач вимагає підписаний
+     талон, який видає сам і тільки нашому домену, і між видачею та заявкою
+     має пройти кілька секунд — людині на заповнення треба більше, боту менше.
+
+     Беремо талон заздалегідь: щойно форма доїхала до екрана або людина
+     torкнулась будь-якого поля. На момент відправки він уже «дозрів»,
+     і ніхто нічого не чекає.
+
+     Якщо приймач талонів ще не вміє (стара версія у Cloudflare), заявка
+     йде без талона — як раніше. Так оновлення не ламає форму.
+     ---------------------------------------------------------- */
+  var formToken = null;     // сам талон
+  var formTokenAt = 0;      // коли ми його отримали, за годинником браузера
+  var tokenAsked = false;
+
+  function askToken() {
+    if (tokenAsked || !TG_ENDPOINT) return;
+    tokenAsked = true;
+    fetch(TG_ENDPOINT.replace(/\/+$/, '') + '/token', {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res && res.ok && res.t) { formToken = res.t; formTokenAt = Date.now(); }
+      })
+      .catch(function () { /* стара версія приймача — працюємо без талона */ });
+  }
+
+  if (form) {
+    // перше ж торкання форми
+    form.addEventListener('focusin', askToken, { once: true });
+    // ...або просто доїхали до неї очима
+    if ('IntersectionObserver' in window) {
+      var tokIO = new IntersectionObserver(function (es) {
+        es.forEach(function (e) {
+          if (!e.isIntersecting) return;
+          tokIO.disconnect();
+          askToken();
+        });
+      }, { rootMargin: '400px 0px' });
+      tokIO.observe(form);
+    } else {
+      askToken();
+    }
+  }
+
+  // Приймач вимагає, щоб талону було щонайменше 4 секунди. Беремо 5 із
+  // запасом на різний хід годинників. Якщо людина заповнила форму швидше —
+  // чекаємо залишок, а не відмовляємо.
+  function tokenReady() {
+    if (!formToken) return Promise.resolve();
+    var left = 5000 - (Date.now() - formTokenAt);
+    if (left <= 0) return Promise.resolve();
+    return new Promise(function (r) { setTimeout(r, left); });
+  }
+
   if (form) {
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -1202,7 +1262,8 @@
         nomination: $('#f-nomination').value,
         link:       $('#f-link').value.trim(),
         message:    $('#f-message').value.trim(),
-        company:    honeypot ? honeypot.value : ''   // пастка для ботів
+        company:    honeypot ? honeypot.value : '',  // пастка для ботів
+        t:          formToken || ''                   // талон від приймача
       };
 
       // Not configured yet — don't fail silently, and don't lose the lead.
@@ -1267,7 +1328,7 @@
         });
       }
 
-      sendChecked()
+      tokenReady().then(sendChecked)
         .catch(function (err) {
           // Сервер відмовив по суті — повторний лист був би дублем.
           if (err && err.answered) throw err;
